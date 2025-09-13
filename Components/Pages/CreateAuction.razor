@@ -1,0 +1,242 @@
+@page "/create-auction"
+@rendermode InteractiveServer
+@using blazor_client.Common.Models
+@using blazor_client.Common.Constants
+@using blazor_client.Services
+@using JustBazar.Web.Interfaces
+@using NNostr.Client
+@inject INostrBrowserService NostrBrowser
+@inject PaymentService PaymentService
+@inject NostrService NostrService
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Create Auction - Just Bazar</PageTitle>
+
+<div class="max-w-2xl mx-auto p-8 bg-white rounded-lg shadow-sm">
+    <h2 class="text-3xl font-bold text-gray-900 mb-8">Create New Auction</h2>
+    
+    @if (!string.IsNullOrEmpty(_errorMessage))
+    {
+        <div class="mb-6 p-4 bg-red-50 border border-red-200 rounded-md">
+            <p class="text-red-800">@_errorMessage</p>
+        </div>
+    }
+
+    <form @onsubmit="PrepareAuction" @onsubmit:preventDefault="true" class="space-y-6">
+        <div>
+            <label for="auctionId" class="block text-sm font-medium text-gray-700 mb-2">Auction Id</label>
+            <div class="flex gap-3">
+                <input id="auctionId" 
+                       @bind="_auctionId" 
+                       class="flex-1 px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                       required />
+                <button type="button" 
+                        @onclick="GenerateAuctionId" 
+                        class="px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 whitespace-nowrap">
+                    Generate New
+                </button>
+            </div>
+        </div>
+
+        <div>
+            <label for="title" class="block text-sm font-medium text-gray-700 mb-2">Title</label>
+            <input id="title" 
+                   @bind="_formData.Title"
+                   placeholder="Weimar Artifacts" 
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                   required />
+        </div>
+
+        <div>
+            <label for="description" class="block text-sm font-medium text-gray-700 mb-2">Description</label>
+            <textarea id="description" 
+                      @bind="_formData.Description"
+                      placeholder="Short item description, please provide item photo urls here (from imgur for example) they will be parsed and shown as image on auction page"
+                      rows="4"
+                      class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 resize-vertical">
+            </textarea>
+        </div>
+
+        <div>
+            <label for="bidStep" class="block text-sm font-medium text-gray-700 mb-2">Minimum Bid Step (sats)</label>
+            <input id="bidStep" 
+                   type="number" 
+                   @bind="_formData.BidStepSats"
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                   required />
+        </div>
+
+        <div>
+            <label for="duration" class="block text-sm font-medium text-gray-700 mb-2">Duration (days)</label>
+            <input id="duration" 
+                   type="number" 
+                   @bind="_formData.DurationDays"
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                   required />
+        </div>
+
+        <div class="flex gap-4 pt-4">
+            @if (_preparedEvent == null)
+            {
+                <button type="submit" 
+                        disabled="@_isLoading"
+                        class="px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-300 disabled:cursor-not-allowed font-medium">
+                    @if (_isLoading)
+                    {
+                        <span>Processing...</span>
+                    }
+                    else
+                    {
+                        <span>Pay for event</span>
+                    }
+                </button>
+            }
+            else
+            {
+                <button type="button" 
+                        @onclick="PublishAuction" 
+                        disabled="@_isLoading"
+                        class="px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-300 disabled:cursor-not-allowed font-medium">
+                    @if (_isLoading)
+                    {
+                        <span>Publishing...</span>
+                    }
+                    else
+                    {
+                        <span>Publish Auction</span>
+                    }
+                </button>
+                <button type="button" 
+                        @onclick="CancelPreparation" 
+                        class="px-6 py-3 bg-gray-600 text-white rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 font-medium">
+                    Cancel
+                </button>
+            }
+        </div>
+    </form>
+
+    @if (!string.IsNullOrEmpty(_paymentData))
+    {
+        <div class="mt-8 p-4 bg-gray-50 rounded-md">
+            <h4 class="text-lg font-semibold text-gray-900 mb-2">Payment Information:</h4>
+            <pre class="bg-white p-4 rounded border border-gray-200 overflow-x-auto text-sm">@_paymentData</pre>
+        </div>
+    }
+</div>
+
+@code {
+    private AuctionFormData _formData = new();
+    private string _auctionId = string.Empty;
+    private string _paymentData = string.Empty;
+    private string _errorMessage = string.Empty;
+    private NostrEvent? _preparedEvent;
+    private bool _isLoading = false;
+
+    protected override void OnInitialized()
+    {
+        GenerateAuctionId();
+    }
+
+    private void GenerateAuctionId()
+    {
+        var random = new Random();
+        const string chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+        _auctionId = new string(Enumerable.Repeat(chars, 13)
+            .Select(s => s[random.Next(s.Length)]).ToArray());
+    }
+
+    private async Task PrepareAuction()
+    {
+        try
+        {
+            _isLoading = true;
+            _errorMessage = string.Empty;
+
+            var publicKey = await NostrBrowser.GetStoredPublicKey();
+            if (string.IsNullOrEmpty(publicKey))
+            {
+                _errorMessage = "Please connect with Nostr first";
+                return;
+            }
+
+            // Create auction object
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var auction = new blazor_client.Common.Models.Auction
+            {
+                Title = _formData.Title,
+                Description = _formData.Description,
+                Images = _formData.Images,
+                BidStepSats = _formData.BidStepSats,
+                StartTimestamp = now,
+                FinishTimestamp = now + (_formData.DurationDays * 24 * 60 * 60),
+                Status = "started"
+            };
+
+            // Create Nostr event
+            var eventToSign = new NostrEvent
+            {
+                Content = System.Text.Json.JsonSerializer.Serialize(auction),
+                Kind = Nostr.AuctionEventKind,
+                Tags = new List<NostrEventTag> { new NostrEventTag { TagIdentifier = "d", Data = new List<string> { _auctionId } } },
+                CreatedAt = DateTimeOffset.UtcNow,
+                PublicKey = publicKey
+            };
+
+            // Get payment invoice using a temporary event ID
+            // In a real implementation, we'd compute the proper event hash
+            var tempEventId = Guid.NewGuid().ToString();
+            _paymentData = await PaymentService.GetInvoiceAsync(tempEventId);
+
+            // Sign the event
+            _preparedEvent = await NostrBrowser.SignEvent(eventToSign);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to prepare auction: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task PublishAuction()
+    {
+        try
+        {
+            _isLoading = true;
+            _errorMessage = string.Empty;
+
+            if (_preparedEvent == null) return;
+
+            // Publish the signed event to the relay
+            await NostrService.PublishEventAsync(_preparedEvent);
+
+            // Reset form after successful publication
+            _formData = new AuctionFormData { BidStepSats = 1000, DurationDays = 30 };
+            _paymentData = string.Empty;
+            _preparedEvent = null;
+            GenerateAuctionId();
+
+            await JSRuntime.InvokeVoidAsync("alert", "Auction published successfully!");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to publish auction: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void CancelPreparation()
+    {
+        _preparedEvent = null;
+        _paymentData = string.Empty;
+        _errorMessage = string.Empty;
+        StateHasChanged();
+    }
+}

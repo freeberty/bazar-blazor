@@ -1,0 +1,16 @@
+{
+  "name": "blazor-client",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "css:build": "tailwindcss -i ./Styles/app.css -o ./wwwroot/app.css --watch",
+    "css:release": "tailwindcss -i ./Styles/app.css -o ./wwwroot/app.css --minify"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "devDependencies": {
+    "tailwindcss": "^3.4.0"
+  }
+}

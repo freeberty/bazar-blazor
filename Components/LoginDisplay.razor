@@ -1,0 +1,70 @@
+@rendermode InteractiveServer
+@using blazor_client.Services
+@using JustBazar.Constants
+@using JustBazar.Web.Interfaces
+@inject INostrBrowserService NostrBrowser
+
+<div class="flex items-center">
+    @if (_publicKey != null)
+    {
+        <div class="flex items-center gap-3">
+            <span class="text-sm text-gray-700 font-medium">@ShortenPubKey(_publicKey)</span>
+            <button @onclick="Disconnect" 
+                    class="px-3 py-1.5 bg-gray-600 hover:bg-gray-700 text-white text-sm rounded-md transition-colors">
+                Disconnect
+            </button>
+        </div>
+    }
+    else if (_isFirstRender)
+    {
+        <button @onclick="Connect" 
+                class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-colors">
+            Connect with Nostr
+        </button>
+    }
+</div>
+
+@code {
+    private string? _publicKey;
+    private bool _isFirstRender = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _publicKey = await NostrBrowser.GetStoredPublicKey();
+            if (_publicKey != null)
+            {
+                _isFirstRender = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task Connect()
+    {
+        try 
+        {
+            _publicKey = await NostrBrowser.GetPublicKey();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Connect error: {ex.Message}");
+        }
+    }
+
+    private async Task Disconnect()
+    {
+        await NostrBrowser.ClearLocalStorage();
+        _publicKey = null;
+        StateHasChanged();
+    }
+
+    private string ShortenPubKey(string pubkey, int start = 4, int end = 4)
+    {
+        if (string.IsNullOrEmpty(pubkey)) return string.Empty;
+        if (pubkey.Length <= start + end) return pubkey;
+        return $"{pubkey[..start]}...{pubkey[^end..]}";
+    }
+}
